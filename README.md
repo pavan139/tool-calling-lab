@@ -6,7 +6,7 @@
 | | |
 | --- | --- |
 | **Problem** | A tool call can parse and still be wrong: missing item, illegal route, dropped action. |
-| **Result** | Execution-based scoring feeds LoRA SFT and DPO data; **40** tests, including bitwise-identical resume checks on tiny weights. |
+| **Result** | Execution-based scoring feeds LoRA SFT and DPO data; 40 tests, including bitwise-identical resume checks on tiny weights. |
 | **Try it** | `pip install -e .` then `python -m tool_calling_lab evaluate --count 36 --output artifacts/reference.json` |
 <!-- /at-a-glance -->
 
@@ -20,9 +20,9 @@ move(direction="east", steps=2), pick(item="ruby")
 
 Compiling the sentence is only the first check. The item must exist at the destination, the route must stay inside the grid, and a response must preserve the requested actions. This repository keeps those checks separate from model generation, then uses them to create supervised and preference-training data.
 
-## Start with the robot
+## Run the robot simulator
 
-Python 3.11 or later is enough for the simulator and reference experiment:
+The simulator and reference experiment need only Python 3.11 or later:
 
 ```bash
 python -m pip install -e .
@@ -30,13 +30,13 @@ python -m tool_calling_lab evaluate --count 36 --output artifacts/reference.json
 python -m tool_calling_lab preferences --split train --count 12 --output artifacts/preferences.json
 ```
 
-The first command scores a handwritten controlled-language compiler. Its 36/36 reference result checks the dataset and executor, not learned accuracy. A JSON-valid program can still fail execution; a program that ends in the correct position can still omit a required pickup. Reports retain all of those distinctions.
+The first command scores a handwritten controlled-language compiler. Its 36/36 reference result checks the dataset and the executor; it does not measure learned accuracy. A JSON-valid program can still fail execution, and a program that ends in the correct position can still omit a required pickup. The reports keep these cases separate.
 
-The robot has `move`, `pick`, and `drop` tools on a 7 by 7 grid. Responses allow at most eight calls and one to three cells per movement. The executor checks intermediate cells and returns a new state only after the whole program succeeds. It exposes no shell or filesystem tools.
+The robot has `move`, `pick`, and `drop` tools on a 7 by 7 grid. A response can make at most eight calls, and each move covers one to three cells. The executor checks the intermediate cells and returns a new state only if the whole program succeeds. It has no shell or filesystem tools.
 
-## Train against an explicit contract
+## Train with LoRA SFT and DPO
 
-The optional `ml` extra provides completion-only LoRA SFT and a directly implemented DPO objective. Supply a local causal-model checkpoint:
+The optional `ml` extra adds completion-only LoRA SFT and a DPO objective implemented in this repository. You need a local causal-model checkpoint:
 
 ```bash
 python -m pip install -e '.[ml]'
@@ -45,7 +45,7 @@ python -m tool_calling_lab dpo-train --model /path/to/local-model --initial-adap
 python -m tool_calling_lab dpo-evaluate --model /path/to/local-model --checkpoint artifacts/dpo --split validation --count 12 --output artifacts/validation.json
 ```
 
-DPO pairs receive rewards from independent state labels and canonical action traces. The policy and frozen reference score completion tokens, including EOS, with prompt/padding tokens masked. Adapter, optimizer, RNG and data/configuration identities are committed together. Increasing the requested total steps can resume a run; changing its training data or objective settings cannot.
+Rewards for DPO pairs come from independent state labels and canonical action traces. The policy and the frozen reference score completion tokens, including EOS, with prompt and padding tokens masked. Each DPO checkpoint commits the adapter, optimizer state, RNG state, and the data and configuration identities together. You can resume a run by raising the requested total steps. A resume that changes the training data or objective settings is rejected.
 
 The controlled-language task families are held out by composition:
 
@@ -55,7 +55,7 @@ The controlled-language task families are held out by composition:
 | Validation | `MMP`, `MPM` |
 | Test | `MMPMD`, `MPMMD`, `MMPMMD` |
 
-Phrases and item vocabularies also differ by split. The reference compiler knows all families. These partitions test specified compositions rather than unrestricted language understanding.
+Phrases and item vocabularies also differ by split. The reference compiler knows all families. The splits test the compositions listed above; they do not measure open-ended language understanding.
 
 ```mermaid
 flowchart LR
@@ -90,6 +90,6 @@ RUN_ML_SMOKE=1 PYTHONPATH=src python -m unittest discover -s tests -v
 python bin/check_training.py --require-lint --wheel
 ```
 
-The recorded suite has 40 tests. The opt-in checks create tiny random local weights, perform actual SFT/DPO updates, and verify bitwise-equivalent interrupted/resumed CPU optimization. The two-step DPO run's held-out execution result was 0/2; [its record](samples/dpo-integration-smoke.json) is kept unchanged. No pretrained adaptation gain or GPU performance result has been measured.
+The recorded suite has 40 tests. The opt-in checks build tiny random weights locally, run SFT and DPO updates on them, and check that interrupted and resumed CPU optimization matches an uninterrupted run bitwise. The two-step DPO run scored 0/2 on held-out execution, and [its record](samples/dpo-integration-smoke.json) is kept unchanged. No pretrained adaptation gain or GPU performance result has been measured.
 
-Use [checks and reproduction](notes/checks-and-reproduction.md) to interpret skipped versus executed tests, and [sharing checkpoints](notes/sharing-checkpoints.md) when preparing an archive or GitHub release.
+[Checks and reproduction](notes/checks-and-reproduction.md) explains skipped versus executed tests. Read [sharing checkpoints](notes/sharing-checkpoints.md) before you prepare an archive or GitHub release.
